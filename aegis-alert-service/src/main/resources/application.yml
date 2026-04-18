@@ -1,0 +1,10 @@
+server:
+  port: ${AEGIS_ALERT_PORT:8087}
+spring:
+  application:
+    name: aegis-alert-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      properties:
+        spring.json.trusted.packages: com.aegis.platform

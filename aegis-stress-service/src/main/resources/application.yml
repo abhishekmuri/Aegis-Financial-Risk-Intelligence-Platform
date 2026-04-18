@@ -1,0 +1,10 @@
+server:
+  port: ${AEGIS_STRESS_PORT:8086}
+spring:
+  application:
+    name: aegis-stress-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      properties:
+        spring.json.trusted.packages: com.aegis.platform

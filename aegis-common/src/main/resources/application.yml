@@ -1,0 +1,99 @@
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.aegis.platform
+        spring.json.use.type.headers: true
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: true
+    admin:
+      auto-create: ${AEGIS_KAFKA_ADMIN_AUTO_CREATE:true}
+      fail-fast: ${AEGIS_KAFKA_ADMIN_FAIL_FAST:false}
+      operation-timeout: ${AEGIS_KAFKA_ADMIN_OPERATION_TIMEOUT:30s}
+
+server:
+  ssl:
+    enabled: ${AEGIS_TLS_ENABLED:false}
+    key-store: ${AEGIS_TLS_KEY_STORE:}
+    key-store-password: ${AEGIS_TLS_KEY_STORE_PASSWORD:}
+    key-store-type: ${AEGIS_TLS_KEY_STORE_TYPE:PKCS12}
+    trust-store: ${AEGIS_TLS_TRUST_STORE:}
+    trust-store-password: ${AEGIS_TLS_TRUST_STORE_PASSWORD:}
+    trust-store-type: ${AEGIS_TLS_TRUST_STORE_TYPE:PKCS12}
+    client-auth: ${AEGIS_TLS_CLIENT_AUTH:NONE}
+
+aegis:
+  security:
+    enabled: ${AEGIS_SECURITY_ENABLED:true}
+    public-paths:
+      - /actuator/health
+      - /actuator/info
+      - /error
+    oauth2:
+      enabled: ${AEGIS_JWT_ENABLED:true}
+      issuer: ${AEGIS_JWT_ISSUER:aegis-platform}
+      audience: ${AEGIS_JWT_AUDIENCE:aegis-services}
+      algorithm: ${AEGIS_JWT_ALGORITHM:HS256}
+      secret-ref: ${AEGIS_JWT_SECRET_REF:env:AEGIS_JWT_SECRET}
+      public-key-ref: ${AEGIS_JWT_PUBLIC_KEY_REF:env:AEGIS_JWT_PUBLIC_KEY}
+      clock-skew-seconds: ${AEGIS_JWT_CLOCK_SKEW_SECONDS:60}
+    mtls:
+      enabled: ${AEGIS_MTLS_ENABLED:false}
+      required: ${AEGIS_MTLS_REQUIRED:false}
+      allowed-subject-cn-prefixes:
+        - ${AEGIS_MTLS_ALLOWED_CN_PREFIX:aegis-}
+  tls:
+    enabled: ${AEGIS_TLS_ENABLED:false}
+    key-store-path: ${AEGIS_TLS_KEY_STORE:}
+    key-store-password-ref: ${AEGIS_TLS_KEY_STORE_PASSWORD_REF:env:AEGIS_TLS_KEY_STORE_PASSWORD}
+    key-store-type: ${AEGIS_TLS_KEY_STORE_TYPE:PKCS12}
+    trust-store-path: ${AEGIS_TLS_TRUST_STORE:}
+    trust-store-password-ref: ${AEGIS_TLS_TRUST_STORE_PASSWORD_REF:env:AEGIS_TLS_TRUST_STORE_PASSWORD}
+    trust-store-type: ${AEGIS_TLS_TRUST_STORE_TYPE:PKCS12}
+  secrets:
+    mounted-base-path: ${AEGIS_SECRETS_MOUNT:/var/run/aegis/secrets}
+  encryption:
+    enabled: ${AEGIS_ENCRYPTION_ENABLED:true}
+    data-key-ref: ${AEGIS_DATA_ENCRYPTION_KEY_REF:env:AEGIS_DATA_ENCRYPTION_KEY}
+  runtime:
+    host: ${AEGIS_RUNTIME_HOST:localhost}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+
+info:
+  app:
+    platform: Aegis Financial Risk Intelligence Platform
+    service-name: ${spring.application.name:aegis-service}
+    port: ${server.port:unknown}
+    kafka-bootstrap: ${spring.kafka.bootstrap-servers:unknown}
+
+logging:
+  level:
+    root: INFO
+    com.aegis.platform: INFO
+    org.springframework.kafka: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

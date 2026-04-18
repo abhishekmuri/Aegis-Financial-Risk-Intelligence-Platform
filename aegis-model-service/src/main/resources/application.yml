@@ -1,0 +1,5 @@
+server:
+  port: ${AEGIS_MODEL_PORT:8089}
+spring:
+  application:
+    name: aegis-model-service

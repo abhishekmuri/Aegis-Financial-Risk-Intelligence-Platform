@@ -1,0 +1,46 @@
+server:
+  port: ${AEGIS_FRAUD_PORT:8083}
+  shutdown: graceful
+  tomcat:
+    shutdown-wait-time: 30s
+spring:
+  application:
+    name: aegis-fraud-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: aegis-fraud-service
+      auto-offset-reset: earliest
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.aegis.platform
+    producer:
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    retry:
+      topic:
+        enabled: true
+        max-attempts: 3
+        delay: 1000ms
+        multiplier: 1.0
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+logging:
+  level:
+    root: INFO
+    com.aegis.platform: DEBUG
+    org.springframework.kafka: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true

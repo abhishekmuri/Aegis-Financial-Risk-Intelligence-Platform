@@ -1,0 +1,17 @@
+server:
+  port: ${AEGIS_GATEWAY_PORT:8090}
+spring:
+  application:
+    name: aegis-api-gateway
+
+aegis:
+  kafka:
+    topics:
+      auto-create: false
+  gateway:
+    rate-limit:
+      enabled: ${AEGIS_GATEWAY_RATE_LIMIT_ENABLED:true}
+      capacity: ${AEGIS_GATEWAY_RATE_LIMIT_CAPACITY:120}
+      refill-tokens: ${AEGIS_GATEWAY_RATE_LIMIT_REFILL_TOKENS:120}
+      refill-period: ${AEGIS_GATEWAY_RATE_LIMIT_REFILL_PERIOD:PT1M}
+      anonymous-capacity: ${AEGIS_GATEWAY_ANON_RATE_LIMIT_CAPACITY:30}
