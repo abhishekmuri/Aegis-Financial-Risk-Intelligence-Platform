@@ -1,5 +1,6 @@
 package com.aegis.platform.feature;
 
+import com.aegis.platform.common.cache.DistributedStateCache;
 import com.aegis.platform.common.domain.AegisDomainModels;
 import com.aegis.platform.common.domain.AegisEnums;
 import com.aegis.platform.common.domain.AegisValueObjects;
@@ -9,6 +10,7 @@ import com.aegis.platform.common.messaging.KafkaEventPublisher;
 import com.aegis.platform.common.messaging.KafkaTopics;
 import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
@@ -205,13 +207,35 @@ class DefaultFeatureEngineeringService extends ReliableKafkaConsumerSupport<Aegi
 
 @Component
 class EntityStore {
+    private static final String CUSTOMER_NAMESPACE = "feature-customer";
+    private static final String MERCHANT_NAMESPACE = "feature-merchant";
+    private static final String WATCHLIST_NAMESPACE = "feature-watchlist";
+    private static final String DEVICE_NAMESPACE = "feature-device";
+
+    private final DistributedStateCache distributedStateCache;
     private final Map<UUID, AegisDomainModels.CustomerProfile> customers = new ConcurrentHashMap<>();
     private final Map<UUID, AegisDomainModels.MerchantProfile> merchants = new ConcurrentHashMap<>();
     private final Map<UUID, Set<String>> watchlists = new ConcurrentHashMap<>();
     private final Map<UUID, Double> deviceRiskScores = new ConcurrentHashMap<>();
 
+    EntityStore() {
+        this(null);
+    }
+
+    @Autowired
+    EntityStore(DistributedStateCache distributedStateCache) {
+        this.distributedStateCache = distributedStateCache;
+    }
+
     public AegisDomainModels.CustomerProfile getOrCreateCustomer(UUID customerId, Double riskScore) {
-        return customers.compute(customerId, (id, current) -> {
+        AegisDomainModels.CustomerProfile cachedCustomer = customers.get(customerId);
+        if (cachedCustomer == null && distributedStateCache != null) {
+            cachedCustomer = distributedStateCache.get(CUSTOMER_NAMESPACE, customerId.toString(), AegisDomainModels.CustomerProfile.class).orElse(null);
+            if (cachedCustomer != null) {
+                customers.put(customerId, cachedCustomer);
+            }
+        }
+        AegisDomainModels.CustomerProfile profile = customers.compute(customerId, (id, current) -> {
             Set<String> watchlistFlags = currentWatchlistFlags(id);
             AegisEnums.RiskLevel baseRisk = current == null
                     ? AegisEnums.RiskLevel.MEDIUM
@@ -227,10 +251,19 @@ class EntityStore {
                     current == null ? Instant.now().minusSeconds(86400L * 365) : current.onboardedAt()
             );
         });
+        cache(CUSTOMER_NAMESPACE, customerId.toString(), profile);
+        return profile;
     }
 
     public AegisDomainModels.MerchantProfile getOrCreateMerchant(UUID merchantId, Double riskScore) {
-        return merchants.compute(merchantId, (id, current) -> {
+        AegisDomainModels.MerchantProfile cachedMerchant = merchants.get(merchantId);
+        if (cachedMerchant == null && distributedStateCache != null) {
+            cachedMerchant = distributedStateCache.get(MERCHANT_NAMESPACE, merchantId.toString(), AegisDomainModels.MerchantProfile.class).orElse(null);
+            if (cachedMerchant != null) {
+                merchants.put(merchantId, cachedMerchant);
+            }
+        }
+        AegisDomainModels.MerchantProfile profile = merchants.compute(merchantId, (id, current) -> {
             AegisEnums.RiskLevel riskLevel = current == null
                     ? (riskScore != null && riskScore > 0.7 ? AegisEnums.RiskLevel.HIGH : AegisEnums.RiskLevel.MEDIUM)
                     : current.riskLevel();
@@ -244,10 +277,12 @@ class EntityStore {
                     riskLevel == AegisEnums.RiskLevel.HIGH || riskLevel == AegisEnums.RiskLevel.CRITICAL
             );
         });
+        cache(MERCHANT_NAMESPACE, merchantId.toString(), profile);
+        return profile;
     }
 
     public void updateCustomer(UUID customerId, AegisEventContracts.CustomerEvent event) {
-        customers.put(customerId, new AegisDomainModels.CustomerProfile(
+        AegisDomainModels.CustomerProfile profile = new AegisDomainModels.CustomerProfile(
                 event.customerId(),
                 event.fullName(),
                 "STANDARD",
@@ -255,11 +290,13 @@ class EntityStore {
                 BigDecimal.valueOf(0.75),
                 currentWatchlistFlags(customerId),
                 Instant.now()
-        ));
+        );
+        customers.put(customerId, profile);
+        cache(CUSTOMER_NAMESPACE, customerId.toString(), profile);
     }
 
     public void updateMerchant(UUID merchantId, AegisEventContracts.MerchantEvent event) {
-        merchants.put(merchantId, new AegisDomainModels.MerchantProfile(
+        AegisDomainModels.MerchantProfile profile = new AegisDomainModels.MerchantProfile(
                 event.merchantId(),
                 event.name(),
                 "5411",
@@ -267,7 +304,9 @@ class EntityStore {
                 new AegisValueObjects.GeoLocation("US", "NY", "New York"),
                 BigDecimal.valueOf(0.02),
                 event.riskLevel() == AegisEnums.RiskLevel.HIGH
-        ));
+        );
+        merchants.put(merchantId, profile);
+        cache(MERCHANT_NAMESPACE, merchantId.toString(), profile);
     }
 
     public void updateWatchlist(UUID customerId, AegisEventContracts.WatchlistEvent event) {
@@ -280,6 +319,7 @@ class EntityStore {
             }
             return updated;
         });
+        cache(WATCHLIST_NAMESPACE, customerId.toString(), currentWatchlistFlags(customerId));
         customers.computeIfPresent(customerId, (id, current) -> new AegisDomainModels.CustomerProfile(
                 current.customerId(),
                 current.fullName(),
@@ -292,7 +332,9 @@ class EntityStore {
     }
 
     public void updateDevice(UUID customerId, AegisEventContracts.DeviceEvent event) {
-        deviceRiskScores.put(customerId, computeDeviceRisk(event));
+        double deviceRisk = computeDeviceRisk(event);
+        deviceRiskScores.put(customerId, deviceRisk);
+        cache(DEVICE_NAMESPACE, customerId.toString(), deviceRisk);
         customers.computeIfPresent(customerId, (id, current) -> new AegisDomainModels.CustomerProfile(
                 current.customerId(),
                 current.fullName(),
@@ -305,11 +347,23 @@ class EntityStore {
     }
 
     public double deviceRiskScore(UUID customerId) {
-        return deviceRiskScores.getOrDefault(customerId, 0.15d);
+        Double cached = deviceRiskScores.get(customerId);
+        if (cached == null && distributedStateCache != null) {
+            cached = distributedStateCache.get(DEVICE_NAMESPACE, customerId.toString(), Double.class).orElse(null);
+            if (cached != null) {
+                deviceRiskScores.put(customerId, cached);
+            }
+        }
+        return cached != null ? cached : 0.15d;
     }
 
     private Set<String> currentWatchlistFlags(UUID customerId) {
-        return Set.copyOf(watchlists.getOrDefault(customerId, Set.of()));
+        Set<String> existing = watchlists.get(customerId);
+        if (existing == null && distributedStateCache != null) {
+            existing = readWatchlist(customerId);
+            watchlists.put(customerId, existing);
+        }
+        return Set.copyOf(existing == null ? Set.of() : existing);
     }
 
     private AegisEnums.RiskLevel deriveCustomerRisk(
@@ -333,5 +387,18 @@ class EntityStore {
             risk = Math.min(1.0d, risk + 0.10d);
         }
         return risk;
+    }
+
+    private void cache(String namespace, String key, Object value) {
+        if (distributedStateCache != null) {
+            distributedStateCache.put(namespace, key, value);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<String> readWatchlist(UUID customerId) {
+        return distributedStateCache.get(WATCHLIST_NAMESPACE, customerId.toString(), Set.class)
+                .map(flags -> (Set<String>) flags)
+                .orElse(Set.of());
     }
 }

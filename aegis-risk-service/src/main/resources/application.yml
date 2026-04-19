@@ -3,8 +3,26 @@ server:
 spring:
   application:
     name: aegis-risk-service
+  datasource:
+    url: ${AEGIS_RISK_DB_URL:jdbc:h2:mem:aegis-risk-service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${AEGIS_RISK_DB_DRIVER:org.h2.Driver}
+    username: ${AEGIS_RISK_DB_USERNAME:sa}
+    password: ${AEGIS_RISK_DB_PASSWORD:}
+  flyway:
+    enabled: ${AEGIS_RISK_FLYWAY_ENABLED:true}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       properties:
         spring.json.trusted.packages: com.aegis.platform
+aegis:
+  persistence:
+    enabled: ${AEGIS_RISK_PERSISTENCE_ENABLED:true}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

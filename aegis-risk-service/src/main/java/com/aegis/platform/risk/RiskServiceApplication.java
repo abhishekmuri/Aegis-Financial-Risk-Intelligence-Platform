@@ -10,10 +10,9 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.stereotype.Service;
@@ -27,18 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SpringBootApplication(
-        scanBasePackages = "com.aegis.platform",
-        exclude = {
-                DataSourceAutoConfiguration.class,
-                HibernateJpaAutoConfiguration.class
-        }
+        scanBasePackages = "com.aegis.platform"
 )
 public class RiskServiceApplication {
 
@@ -103,16 +96,18 @@ class DefaultRiskAggregationService extends ReliableKafkaConsumerSupport<AegisEv
 
     private final KafkaEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
-    private final Map<UUID, AegisDomainModels.CustomerRiskSnapshot> customerSnapshots = new ConcurrentHashMap<>();
-    private final Map<UUID, AegisDomainModels.AccountRiskSnapshot> accountSnapshots = new ConcurrentHashMap<>();
-    private final Map<UUID, AegisDomainModels.MerchantRiskSnapshot> merchantSnapshots = new ConcurrentHashMap<>();
-    private final Map<UUID, AegisDomainModels.PortfolioSnapshot> portfolioSnapshots = new ConcurrentHashMap<>();
-    private final Map<UUID, AegisDomainModels.RiskExposure> exposures = new ConcurrentHashMap<>();
+    private final RiskStateStore riskStateStore;
 
     DefaultRiskAggregationService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher) {
+        this(idempotencyStore, eventPublisher, new InMemoryRiskStateStore());
+    }
+
+    @Autowired
+    DefaultRiskAggregationService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher, RiskStateStore riskStateStore) {
         super(idempotencyStore);
         this.idempotencyStore = idempotencyStore;
         this.eventPublisher = eventPublisher;
+        this.riskStateStore = riskStateStore;
     }
 
     @Override
@@ -130,13 +125,13 @@ class DefaultRiskAggregationService extends ReliableKafkaConsumerSupport<AegisEv
                 stressLevel,
                 Instant.now()
         );
-        exposures.put(snapshot.portfolioId(), exposure);
+        riskStateStore.saveExposure(exposure);
         return exposure;
     }
 
     @Override
     public AegisDomainModels.RiskExposure findExposure(UUID portfolioId) {
-        return exposures.getOrDefault(portfolioId, new AegisDomainModels.RiskExposure(
+        return riskStateStore.getExposure(portfolioId).orElse(new AegisDomainModels.RiskExposure(
                 portfolioId,
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
@@ -149,20 +144,17 @@ class DefaultRiskAggregationService extends ReliableKafkaConsumerSupport<AegisEv
 
     @Override
     public AegisDomainModels.CustomerRiskSnapshot getCustomerRisk(UUID customerId) {
-        return customerSnapshots.getOrDefault(customerId,
-                new AegisDomainModels.CustomerRiskSnapshot(customerId, BigDecimal.ZERO, BigDecimal.ZERO, AegisEnums.RiskLevel.LOW, Instant.now()));
+        return riskStateStore.getCustomerRisk(customerId);
     }
 
     @Override
     public AegisDomainModels.AccountRiskSnapshot getAccountRisk(UUID accountId) {
-        return accountSnapshots.getOrDefault(accountId,
-                new AegisDomainModels.AccountRiskSnapshot(accountId, BigDecimal.ZERO, BigDecimal.ZERO, AegisEnums.RiskLevel.LOW, Instant.now()));
+        return riskStateStore.getAccountRisk(accountId);
     }
 
     @Override
     public AegisDomainModels.MerchantRiskSnapshot getMerchantRisk(UUID merchantId) {
-        return merchantSnapshots.getOrDefault(merchantId,
-                new AegisDomainModels.MerchantRiskSnapshot(merchantId, BigDecimal.ZERO, BigDecimal.ZERO, AegisEnums.RiskLevel.LOW, Instant.now()));
+        return riskStateStore.getMerchantRisk(merchantId);
     }
 
     @RetryableTopic
@@ -171,12 +163,16 @@ class DefaultRiskAggregationService extends ReliableKafkaConsumerSupport<AegisEv
         process(record, (payload, correlationId, idempotencyKey) -> {
             AegisEventContracts.EventMetadata metadata =
                     new AegisEventContracts.EventMetadata(correlationId, idempotencyKey, Instant.now(), "aegis-risk-service");
-            AegisDomainModels.CustomerRiskSnapshot customerSnapshot = customerSnapshots.compute(payload.customerId(),
-                    (id, current) -> nextCustomerSnapshot(id, current, payload.fraudScore().score()));
-            AegisDomainModels.AccountRiskSnapshot accountSnapshot = accountSnapshots.compute(payload.accountId(),
-                    (id, current) -> nextAccountSnapshot(id, current, payload.fraudScore().score()));
-            AegisDomainModels.MerchantRiskSnapshot merchantSnapshot = merchantSnapshots.compute(payload.merchantId(),
-                    (id, current) -> nextMerchantSnapshot(id, current, payload.fraudScore().score()));
+            AegisDomainModels.CustomerRiskSnapshot customerSnapshot =
+                    nextCustomerSnapshot(payload.customerId(), getCustomerRisk(payload.customerId()), payload.fraudScore().score());
+            AegisDomainModels.AccountRiskSnapshot accountSnapshot =
+                    nextAccountSnapshot(payload.accountId(), getAccountRisk(payload.accountId()), payload.fraudScore().score());
+            AegisDomainModels.MerchantRiskSnapshot merchantSnapshot =
+                    nextMerchantSnapshot(payload.merchantId(), getMerchantRisk(payload.merchantId()), payload.fraudScore().score());
+
+            riskStateStore.saveCustomerRisk(customerSnapshot);
+            riskStateStore.saveAccountRisk(accountSnapshot);
+            riskStateStore.saveMerchantRisk(merchantSnapshot);
 
             eventPublisher.publish(KafkaTopics.RISK_CUSTOMER_SNAPSHOT, payload.customerId().toString(),
                     new AegisEventContracts.CustomerRiskSnapshotEvent(metadata, customerSnapshot), metadata);
@@ -206,7 +202,7 @@ class DefaultRiskAggregationService extends ReliableKafkaConsumerSupport<AegisEv
                 BigDecimal.valueOf(45_000),
                 Instant.now()
         );
-        portfolioSnapshots.put(portfolioId, snapshot);
+        riskStateStore.savePortfolioSnapshot(snapshot);
 
         AegisDomainModels.RiskExposure exposure = calculateExposure(snapshot, event.decision().stressLevel());
         AegisEventContracts.EventMetadata metadata = event.metadata();

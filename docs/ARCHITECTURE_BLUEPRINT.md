@@ -1,12 +1,18 @@
 # Aegis Financial Risk Intelligence Platform
 
-Related diagrams: [MERMAID_DIAGRAMS.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/docs/MERMAID_DIAGRAMS.md)
+This file is the technical architecture narrative for the project.
+
+Related references:
+
+- [PROJECT_SUMMARY.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/PROJECT_SUMMARY.md)
+- [MERMAID_DIAGRAMS.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/docs/MERMAID_DIAGRAMS.md)
+- [PHASE2_PRODUCTION_RUNBOOK.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/docs/PHASE2_PRODUCTION_RUNBOOK.md)
 
 ## Executive Summary
 
 Aegis is a Java 21, Spring Boot, Kafka-driven financial risk intelligence platform built as a modular microservices system. It combines real-time transaction fraud detection with adaptive portfolio stress testing so an enterprise can evaluate both micro-level transaction risk and macro-level balance-sheet resilience in one operating model.
 
-The platform is organized around event streams, deterministic scoring and decision policies, rolling risk aggregation, and scenario-based stress simulation. It is designed to be auditable, extensible, and ready for enterprise hardening.
+The platform is organized around event streams, deterministic scoring and decision policies, rolling risk aggregation, and scenario-based stress simulation. It is designed to be auditable, extensible, and ready for enterprise hardening. Diagrams are intentionally kept in `docs/MERMAID_DIAGRAMS.md` so this document can stay focused on architecture explanation rather than duplicated visuals.
 
 ## Core Business Objective
 
@@ -159,10 +165,11 @@ The platform answers two questions continuously:
 
 ### Runtime Style
 
-- Synchronous REST for entry and inspection
-- Asynchronous Kafka for system-of-record event flow
-- In-memory state in selected services for demo/runtime simplicity
-- H2 for local ingestion persistence
+- synchronous REST for entry and inspection
+- asynchronous Kafka for system-of-record event flow
+- Redis-backed distributed cache support for shared runtime state
+- PostgreSQL-ready persistence for decision, risk, stress, alert, and case state
+- H2-friendly local configuration for developer and demo startup where needed
 
 ## Decisioning Logic
 
@@ -209,6 +216,8 @@ This gives you a credible adaptive stress-testing story even before plugging in 
 - encryption at rest for sensitive persisted fields
 - Kafka correlation IDs and idempotency keys
 - retry and dead-letter handling
+- OpenTelemetry tracing hooks for Jaeger
+- MLflow integration hooks for model lifecycle events
 
 ## Observability and Runtime Convention
 

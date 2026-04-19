@@ -3,8 +3,26 @@ server:
 spring:
   application:
     name: aegis-alert-service
+  datasource:
+    url: ${AEGIS_ALERT_DB_URL:jdbc:h2:mem:aegis-alert-service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${AEGIS_ALERT_DB_DRIVER:org.h2.Driver}
+    username: ${AEGIS_ALERT_DB_USERNAME:sa}
+    password: ${AEGIS_ALERT_DB_PASSWORD:}
+  flyway:
+    enabled: ${AEGIS_ALERT_FLYWAY_ENABLED:true}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       properties:
         spring.json.trusted.packages: com.aegis.platform
+aegis:
+  persistence:
+    enabled: ${AEGIS_ALERT_PERSISTENCE_ENABLED:true}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

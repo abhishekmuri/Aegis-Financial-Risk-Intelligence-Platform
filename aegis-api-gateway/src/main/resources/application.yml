@@ -4,7 +4,16 @@ spring:
   application:
     name: aegis-api-gateway
 
+management:
+  health:
+    redis:
+      enabled: ${AEGIS_GATEWAY_REDIS_HEALTH_ENABLED:false}
+
 aegis:
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access
   kafka:
     topics:
       auto-create: false

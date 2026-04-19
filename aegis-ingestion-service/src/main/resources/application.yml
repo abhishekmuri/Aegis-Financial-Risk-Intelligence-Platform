@@ -15,3 +15,10 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+aegis:
+  persistence:
+    enabled: ${AEGIS_INGESTION_PERSISTENCE_ENABLED:true}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

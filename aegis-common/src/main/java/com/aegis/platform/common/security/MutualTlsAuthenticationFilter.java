@@ -6,6 +6,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -15,6 +18,7 @@ import javax.naming.ldap.Rdn;
 import java.io.IOException;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 @Component
@@ -59,17 +63,32 @@ public class MutualTlsAuthenticationFilter extends OncePerRequestFilter {
                 reject(response, HttpServletResponse.SC_FORBIDDEN, "invalid_client_certificate", "Certificate issuer is not allowed");
                 return;
             }
-            request.setAttribute(AegisRequestSecurity.MTLS_PRINCIPAL_ATTR, new AegisMutualTlsPrincipal(
+            AegisMutualTlsPrincipal principal = new AegisMutualTlsPrincipal(
                     certificate.getSubjectX500Principal().getName(),
                     certificate.getIssuerX500Principal().getName(),
                     commonName,
                     certificate.getSerialNumber().toString(16),
                     Instant.ofEpochMilli(certificate.getNotAfter().getTime())
+            );
+            request.setAttribute(AegisRequestSecurity.MTLS_PRINCIPAL_ATTR, principal);
+            SecurityContextHolder.getContext().setAuthentication(new PreAuthenticatedAuthenticationToken(
+                    principal.commonName(),
+                    principal.serialNumber(),
+                    authorities(principal)
             ));
             filterChain.doFilter(request, response);
         } catch (Exception ex) {
             reject(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_client_certificate", ex.getMessage());
+        } finally {
+            SecurityContextHolder.clearContext();
         }
+    }
+
+    private List<SimpleGrantedAuthority> authorities(AegisMutualTlsPrincipal principal) {
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_MTLS_CLIENT"));
+        authorities.add(new SimpleGrantedAuthority("CN_" + principal.commonName()));
+        return authorities;
     }
 
     private String commonName(X509Certificate certificate) throws Exception {

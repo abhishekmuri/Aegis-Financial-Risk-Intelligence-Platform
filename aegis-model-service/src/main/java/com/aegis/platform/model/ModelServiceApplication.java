@@ -1,5 +1,7 @@
 package com.aegis.platform.model;
 
+import com.aegis.platform.common.cache.DistributedStateCache;
+import com.aegis.platform.common.ml.MlflowClient;
 import com.aegis.platform.common.messaging.AegisEventContracts;
 import com.aegis.platform.common.messaging.IdempotencyStore;
 import com.aegis.platform.common.messaging.KafkaEventPublisher;
@@ -8,6 +10,7 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
@@ -179,33 +182,68 @@ class DefaultModelCatalogService extends ReliableKafkaConsumerSupport<AegisEvent
 
 @Component
 class ModelRegistry {
+    private static final String VERSION_NAMESPACE = "model-version";
+    private static final String STATUS_NAMESPACE = "model-status";
 
     private final Map<String, ModelVersion> versions = new ConcurrentHashMap<>();
     private final Map<String, ModelStatus> statuses = new ConcurrentHashMap<>();
+    private final MlflowClient mlflowClient;
+    private final DistributedStateCache distributedStateCache;
+
+    ModelRegistry() {
+        this(new com.aegis.platform.common.ml.NoOpMlflowClient(), null);
+    }
+
+    @Autowired
+    ModelRegistry(MlflowClient mlflowClient, DistributedStateCache distributedStateCache) {
+        this.mlflowClient = mlflowClient;
+        this.distributedStateCache = distributedStateCache;
+    }
 
     public void register(ModelVersion version) {
         versions.put(version.modelName(), version);
-        statuses.put(version.modelName(),
-                new ModelStatus(version.modelName(), version.version(), version.status(), BigDecimal.ZERO, version.deployedAt()));
+        ModelStatus status = new ModelStatus(version.modelName(), version.version(), version.status(), BigDecimal.ZERO, version.deployedAt());
+        statuses.put(version.modelName(), status);
+        cache(VERSION_NAMESPACE, version.modelName(), version);
+        cache(STATUS_NAMESPACE, version.modelName(), status);
+        mlflowClient.registerModelVersion(version.modelName(), version.version(), version.rolloutStrategy(), version.status());
     }
 
     public List<ModelVersion> getAll() {
+        if (versions.isEmpty() && distributedStateCache != null) {
+            statuses.keySet().forEach(this::getStatus);
+        }
         return new java.util.ArrayList<>(versions.values());
     }
 
     public ModelStatus getStatus(String modelName) {
+        ModelStatus cached = statuses.get(modelName);
+        if (cached == null && distributedStateCache != null) {
+            cached = distributedStateCache.get(STATUS_NAMESPACE, modelName, ModelStatus.class).orElse(null);
+            if (cached != null) {
+                statuses.put(modelName, cached);
+            }
+        }
         return statuses.getOrDefault(modelName,
                 new ModelStatus(modelName, "unknown", "INACTIVE", BigDecimal.ONE, Instant.now()));
     }
 
     public void recordDrift(String modelName, BigDecimal driftScore, String detail) {
-        statuses.compute(modelName, (name, current) -> new ModelStatus(
+        ModelStatus status = statuses.compute(modelName, (name, current) -> new ModelStatus(
                 name,
                 current == null ? "unknown" : current.version(),
                 driftScore.compareTo(BigDecimal.valueOf(0.25)) >= 0 ? "DRIFT_DETECTED" : "MONITORED",
                 driftScore,
                 Instant.now()
         ));
+        cache(STATUS_NAMESPACE, modelName, status);
+        mlflowClient.recordDrift(modelName, driftScore, detail);
+    }
+
+    private void cache(String namespace, String key, Object value) {
+        if (distributedStateCache != null) {
+            distributedStateCache.put(namespace, key, value);
+        }
     }
 }
 

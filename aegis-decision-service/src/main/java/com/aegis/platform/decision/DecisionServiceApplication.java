@@ -10,10 +10,9 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.stereotype.Component;
@@ -32,16 +31,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @SpringBootApplication(
-        scanBasePackages = "com.aegis.platform",
-        exclude = {
-                DataSourceAutoConfiguration.class,
-                HibernateJpaAutoConfiguration.class
-        }
+        scanBasePackages = "com.aegis.platform"
 )
 public class DecisionServiceApplication {
 
@@ -86,18 +80,28 @@ class DefaultDecisionEngine extends ReliableKafkaConsumerSupport<AegisEventContr
     private final List<DecisionPolicy> policies;
     private final KafkaEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
-    private final Map<UUID, AegisEnums.StressLevel> stressLevelByPortfolio = new ConcurrentHashMap<>();
-    private final Map<UUID, AegisDomainModels.Decision> decisionCache = new ConcurrentHashMap<>();
+    private final DecisionStateStore decisionStateStore;
 
     DefaultDecisionEngine(
             IdempotencyStore idempotencyStore,
             List<DecisionPolicy> policies,
             KafkaEventPublisher eventPublisher
     ) {
+        this(idempotencyStore, policies, eventPublisher, new InMemoryDecisionStateStore());
+    }
+
+    @Autowired
+    DefaultDecisionEngine(
+            IdempotencyStore idempotencyStore,
+            List<DecisionPolicy> policies,
+            KafkaEventPublisher eventPublisher,
+            DecisionStateStore decisionStateStore
+    ) {
         super(idempotencyStore);
         this.idempotencyStore = idempotencyStore;
         this.policies = policies.stream().sorted(Comparator.comparing(DecisionPolicy::priority)).toList();
         this.eventPublisher = eventPublisher;
+        this.decisionStateStore = decisionStateStore;
     }
 
     @Override
@@ -111,12 +115,12 @@ class DefaultDecisionEngine extends ReliableKafkaConsumerSupport<AegisEventContr
 
     @Override
     public AegisDomainModels.Decision getDecision(UUID transactionId) {
-        AegisDomainModels.Decision cached = decisionCache.get(transactionId);
-        if (cached != null) {
-            logger.debug("Decision lookup cache hit for transaction {}", transactionId);
-            return cached;
+        Optional<AegisDomainModels.Decision> decision = decisionStateStore.findDecision(transactionId);
+        if (decision.isPresent()) {
+            logger.debug("Decision lookup resolved for transaction {}", transactionId);
+            return decision.get();
         }
-        logger.warn("Decision lookup cache miss for transaction {}. Cache size: {}", transactionId, decisionCache.size());
+        logger.warn("Decision lookup miss for transaction {}", transactionId);
         // Return a safe default REVIEW decision with audit trail
         return new AegisDomainModels.Decision(
                 transactionId,
@@ -134,9 +138,9 @@ class DefaultDecisionEngine extends ReliableKafkaConsumerSupport<AegisEventContr
     void onFraudScore(ConsumerRecord<String, AegisEventContracts.FraudScoreResultEvent> record) {
         process(record, (payload, correlationId, idempotencyKey) -> {
             UUID portfolioId = portfolioIdFor(payload.accountId());
-            AegisEnums.StressLevel stressLevel = stressLevelByPortfolio.getOrDefault(portfolioId, AegisEnums.StressLevel.BASELINE);
+            AegisEnums.StressLevel stressLevel = decisionStateStore.findStressLevel(portfolioId);
             AegisDomainModels.Decision decision = evaluate(payload.fraudScore(), stressLevel);
-            decisionCache.put(payload.transactionId(), decision);
+            decisionStateStore.saveDecision(decision);
             AegisEventContracts.EventMetadata metadata =
                     new AegisEventContracts.EventMetadata(correlationId, idempotencyKey, Instant.now(), "aegis-decision-service");
             eventPublisher.publish(
@@ -160,7 +164,7 @@ class DefaultDecisionEngine extends ReliableKafkaConsumerSupport<AegisEventContr
     void onStressScenarioResult(ConsumerRecord<String, AegisEventContracts.StressScenarioResultEvent> record) {
         new ReliableKafkaConsumerSupport<AegisEventContracts.StressScenarioResultEvent>(idempotencyStore) {
         }.process(record, (payload, correlationId, idempotencyKey) ->
-                stressLevelByPortfolio.put(payload.stressResult().portfolioId(), payload.stressResult().stressLevel()));
+                decisionStateStore.saveStressLevel(payload.stressResult().portfolioId(), payload.stressResult().stressLevel()));
     }
 
     private UUID portfolioIdFor(UUID accountId) {

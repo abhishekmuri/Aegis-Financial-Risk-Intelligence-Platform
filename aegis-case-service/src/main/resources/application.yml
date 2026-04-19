@@ -3,8 +3,26 @@ server:
 spring:
   application:
     name: aegis-case-service
+  datasource:
+    url: ${AEGIS_CASE_DB_URL:jdbc:h2:mem:aegis-case-service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${AEGIS_CASE_DB_DRIVER:org.h2.Driver}
+    username: ${AEGIS_CASE_DB_USERNAME:sa}
+    password: ${AEGIS_CASE_DB_PASSWORD:}
+  flyway:
+    enabled: ${AEGIS_CASE_FLYWAY_ENABLED:true}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       properties:
         spring.json.trusted.packages: com.aegis.platform
+aegis:
+  persistence:
+    enabled: ${AEGIS_CASE_PERSISTENCE_ENABLED:true}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

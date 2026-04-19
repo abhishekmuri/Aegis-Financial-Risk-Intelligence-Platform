@@ -10,10 +10,9 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.stereotype.Service;
@@ -26,18 +25,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SpringBootApplication(
-        scanBasePackages = "com.aegis.platform",
-        exclude = {
-                DataSourceAutoConfiguration.class,
-                HibernateJpaAutoConfiguration.class
-        }
+        scanBasePackages = "com.aegis.platform"
 )
 public class CaseServiceApplication {
 
@@ -94,11 +87,17 @@ class DefaultCaseManagementService extends ReliableKafkaConsumerSupport<AegisEve
     private static final Logger logger = LoggerFactory.getLogger(DefaultCaseManagementService.class);
 
     private final KafkaEventPublisher eventPublisher;
-    private final Map<UUID, AegisDomainModels.CaseRecord> caseStore = new ConcurrentHashMap<>();
+    private final CaseStateStore caseStateStore;
 
     DefaultCaseManagementService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher) {
+        this(idempotencyStore, eventPublisher, new InMemoryCaseStateStore());
+    }
+
+    @Autowired
+    DefaultCaseManagementService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher, CaseStateStore caseStateStore) {
         super(idempotencyStore);
         this.eventPublisher = eventPublisher;
+        this.caseStateStore = caseStateStore;
     }
 
     @Override
@@ -111,14 +110,14 @@ class DefaultCaseManagementService extends ReliableKafkaConsumerSupport<AegisEve
                 notes,
                 Instant.now()
         );
-        caseStore.put(caseRecord.caseId(), caseRecord);
+        caseStateStore.save(caseRecord);
         logger.info("Case opened: {} for alert {} assigned to {}", caseRecord.caseId(), alertId, assignedTo);
         return caseRecord;
     }
 
     @Override
     public AegisDomainModels.CaseRecord getCase(UUID caseId) {
-        AegisDomainModels.CaseRecord caseRecord = caseStore.get(caseId);
+        AegisDomainModels.CaseRecord caseRecord = caseStateStore.findById(caseId).orElse(null);
         if (caseRecord != null) {
             logger.debug("Case lookup cache hit for caseId {}", caseId);
             return caseRecord;
@@ -130,7 +129,7 @@ class DefaultCaseManagementService extends ReliableKafkaConsumerSupport<AegisEve
 
     @Override
     public AegisDomainModels.CaseRecord assign(UUID caseId, String assignedTo) {
-        AegisDomainModels.CaseRecord current = caseStore.get(caseId);
+        AegisDomainModels.CaseRecord current = caseStateStore.findById(caseId).orElse(null);
         if (current == null) {
             logger.warn("Attempt to assign non-existent case {}", caseId);
             return new AegisDomainModels.CaseRecord(caseId, UUID.randomUUID(), AegisEnums.CaseStatus.CLOSED,
@@ -144,14 +143,14 @@ class DefaultCaseManagementService extends ReliableKafkaConsumerSupport<AegisEve
                 current.notes(),
                 current.openedAt()
         );
-        caseStore.put(caseId, updated);
+        caseStateStore.save(updated);
         logger.info("Case {} reassigned to {}", caseId, assignedTo);
         return updated;
     }
 
     @Override
     public AegisDomainModels.CaseRecord updateNotes(UUID caseId, String notes) {
-        AegisDomainModels.CaseRecord current = caseStore.get(caseId);
+        AegisDomainModels.CaseRecord current = caseStateStore.findById(caseId).orElse(null);
         if (current == null) {
             logger.warn("Attempt to update notes for non-existent case {}", caseId);
             return new AegisDomainModels.CaseRecord(caseId, UUID.randomUUID(), AegisEnums.CaseStatus.CLOSED,
@@ -165,7 +164,7 @@ class DefaultCaseManagementService extends ReliableKafkaConsumerSupport<AegisEve
                 notes,
                 current.openedAt()
         );
-        caseStore.put(caseId, updated);
+        caseStateStore.save(updated);
         logger.info("Case {} notes updated", caseId);
         return updated;
     }
