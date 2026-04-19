@@ -8,3 +8,8 @@ spring:
     consumer:
       properties:
         spring.json.trusted.packages: com.aegis.platform
+aegis:
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

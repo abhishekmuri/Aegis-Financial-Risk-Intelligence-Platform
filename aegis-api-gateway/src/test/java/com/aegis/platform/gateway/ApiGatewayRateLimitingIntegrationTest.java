@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         classes = ApiGatewayApplication.class,
         properties = {
                 "aegis.security.enabled=false",
+                "management.health.redis.enabled=false",
                 "aegis.gateway.rate-limit.capacity=2",
                 "aegis.gateway.rate-limit.anonymous-capacity=2",
                 "aegis.gateway.rate-limit.refill-tokens=2",

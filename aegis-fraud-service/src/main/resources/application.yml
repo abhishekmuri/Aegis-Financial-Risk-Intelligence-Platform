@@ -24,6 +24,11 @@ spring:
         multiplier: 1.0
   lifecycle:
     timeout-per-shutdown-phase: 30s
+aegis:
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access
 logging:
   level:
     root: INFO

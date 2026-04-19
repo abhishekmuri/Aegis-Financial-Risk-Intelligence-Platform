@@ -3,3 +3,10 @@ server:
 spring:
   application:
     name: aegis-model-service
+aegis:
+  mlflow:
+    enabled: ${AEGIS_MODEL_MLFLOW_ENABLED:false}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

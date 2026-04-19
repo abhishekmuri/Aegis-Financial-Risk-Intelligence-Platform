@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegis-platform-config
+  namespace: aegis-platform
+data:
+  KAFKA_BOOTSTRAP_SERVERS: kafka-bootstrap.kafka.svc.cluster.local:9092
+  AEGIS_REDIS_HOST: aegis-redis
+  AEGIS_REDIS_PORT: "6379"
+  AEGIS_REDIS_ENABLED: "true"
+  AEGIS_TRACING_ENABLED: "true"
+  AEGIS_OTLP_TRACING_ENDPOINT: http://aegis-jaeger:4318/v1/traces
+  AEGIS_MLFLOW_TRACKING_URI: http://aegis-mlflow:5000
+  AEGIS_MODEL_MLFLOW_ENABLED: "true"
+  AEGIS_JWT_ENABLED: "true"
+  AEGIS_JWT_ISSUER: aegis-platform
+  AEGIS_JWT_AUDIENCE: aegis-services
+  AEGIS_MTLS_ENABLED: "true"
+  AEGIS_MTLS_REQUIRED: "true"
+  AEGIS_TLS_ENABLED: "true"
+  AEGIS_TLS_CLIENT_AUTH: NEED

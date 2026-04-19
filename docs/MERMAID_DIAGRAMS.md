@@ -1,37 +1,50 @@
-# Aegis Mermaid Diagram Pack
+# Aegis Mermaid Diagram Library
 
-This file contains presentation-ready Mermaid diagrams aligned to the current implementation of the Aegis Financial Risk Intelligence Platform.
+## Document Purpose
 
-Use these as the source of truth for:
+This file is the single source of truth for Mermaid diagrams used by the project.
 
-- architecture decks
-- system flow diagrams
-- service interaction diagrams
-- technical walkthroughs
+Use this file for:
+
+- architecture visuals
+- flow diagrams
+- service interaction views
+- presentation graphics
+
+Do not place canonical Mermaid diagrams in `FINAL_STATUS.md` or `PROJECT_SUMMARY.md`.  
+Those files should link here instead of duplicating diagram content.
+
+Related references:
+
+- [PROJECT_SUMMARY.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/PROJECT_SUMMARY.md)
+- [docs/ARCHITECTURE_BLUEPRINT.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/docs/ARCHITECTURE_BLUEPRINT.md)
+- [docs/PRESENTATION_DECK.md](/Users/abhishekmurikipudi/Documents/Aegis%20Financial%20Risk%20Intelligence%20Platform/docs/PRESENTATION_DECK.md)
 
 ## 1. System Context
 
 ```mermaid
 flowchart LR
-    Channels["Payment Channels / Core Banking / Mobile Apps / Merchant Systems"] --> Gateway["API Gateway\n:8090"]
-    MarketFeeds["Market / Macro / Reference Data Providers"] --> Kafka["Kafka Event Backbone"]
-    Channels --> Kafka
-    Gateway --> Ingestion["Ingestion Service\n:8081"]
-    Kafka --> Feature["Feature Service\n:8082"]
-    Kafka --> Fraud["Fraud Service\n:8083"]
-    Kafka --> Decision["Decision Service\n:8084"]
-    Kafka --> Risk["Risk Service\n:8085"]
-    Kafka --> Stress["Stress Service\n:8086"]
-    Kafka --> Alert["Alert Service\n:8087"]
-    Kafka --> Case["Case Service\n:8088"]
-    Gateway --> Model["Model Service\n:8089"]
-    Decision --> Analysts["Fraud Analysts / Risk Ops"]
-    Alert --> Analysts
-    Case --> Analysts
-    Stress --> RiskLeads["Portfolio Risk / Treasury / Control Teams"]
+    Channels["Payment Channels / Core Banking / Merchant Apps"] --> Gateway["API Gateway"]
+    Channels --> Kafka["Kafka Event Backbone"]
+    Market["Market / Macro / Reference Feeds"] --> Kafka
+
+    Gateway --> Ingestion["Ingestion Service"]
+    Kafka --> Feature["Feature Service"]
+    Kafka --> Fraud["Fraud Service"]
+    Kafka --> Decision["Decision Service"]
+    Kafka --> Risk["Risk Service"]
+    Kafka --> Stress["Stress Service"]
+    Kafka --> Alert["Alert Service"]
+    Kafka --> Case["Case Service"]
+    Gateway --> Model["Model Service"]
+
+    Decision --> Ops["Fraud Ops / Risk Ops"]
+    Alert --> Ops
+    Case --> Ops
+    Stress --> Treasury["Portfolio Risk / Treasury"]
 ```
 
-## 2. Container / Service View
+## 2. Phase 2 Platform View
 
 ```mermaid
 flowchart TB
@@ -39,29 +52,35 @@ flowchart TB
         Gateway["API Gateway"]
     end
 
-    subgraph Stream["Event Backbone"]
+    subgraph Backbone["Event Backbone"]
         Kafka["Kafka Cluster"]
     end
 
-    subgraph Intelligence["Intelligence Layer"]
-        Ingestion["Ingestion Service"]
-        Feature["Feature Service"]
-        Fraud["Fraud Service"]
-        Decision["Decision Service"]
-        Risk["Risk Service"]
-        Stress["Stress Service"]
-        Alert["Alert Service"]
-        Case["Case Service"]
-        Model["Model Service"]
+    subgraph Services["Core Intelligence Services"]
+        Ingestion["Ingestion"]
+        Feature["Feature"]
+        Fraud["Fraud"]
+        Decision["Decision"]
+        Risk["Risk"]
+        Stress["Stress"]
+        Alert["Alert"]
+        Case["Case"]
+        Model["Model"]
     end
 
-    subgraph Shared["Shared Platform Layer"]
+    subgraph Shared["Shared Platform"]
         Common["aegis-common\nDomain + Events + Security + Reliability"]
     end
 
-    subgraph Storage["Current Runtime State"]
-        H2["H2\n(Ingestion Demo Persistence)"]
-        Memory["In-Memory State\nRisk / Stress / Alert / Case / Decision"]
+    subgraph Data["Data and State Plane"]
+        Redis["Redis"]
+        Postgres["PostgreSQL"]
+        Mlflow["MLflow"]
+    end
+
+    subgraph Obs["Observability Plane"]
+        Jaeger["Jaeger"]
+        Metrics["Actuator / Metrics"]
     end
 
     Gateway --> Ingestion
@@ -75,13 +94,34 @@ flowchart TB
     Kafka --> Case
     Model --> Kafka
 
-    Ingestion --> H2
-    Decision --> Memory
-    Risk --> Memory
-    Stress --> Memory
-    Alert --> Memory
-    Case --> Memory
+    Feature --> Redis
+    Decision --> Redis
+    Risk --> Redis
+    Stress --> Redis
+    Model --> Redis
 
+    Decision --> Postgres
+    Risk --> Postgres
+    Stress --> Postgres
+    Alert --> Postgres
+    Case --> Postgres
+
+    Model --> Mlflow
+
+    Gateway --> Metrics
+    Ingestion --> Metrics
+    Feature --> Metrics
+    Fraud --> Metrics
+    Decision --> Metrics
+    Risk --> Metrics
+    Stress --> Metrics
+    Alert --> Metrics
+    Case --> Metrics
+    Model --> Metrics
+
+    Metrics --> Jaeger
+
+    Common --- Gateway
     Common --- Ingestion
     Common --- Feature
     Common --- Fraud
@@ -91,27 +131,29 @@ flowchart TB
     Common --- Alert
     Common --- Case
     Common --- Model
-    Common --- Gateway
 ```
 
-## 3. End-To-End Event Flow
+## 3. End-to-End Event Flow
 
 ```mermaid
 flowchart LR
     Raw["txn.raw"] --> Normalized["txn.normalized"]
     Normalized --> Enriched["txn.enriched"]
-    Normalized --> FeatureVector["fraud.features"]
-    Normalized --> ScoreRequest["fraud.score.request"]
-    ScoreRequest --> ScoreResult["fraud.score.result"]
-    ScoreResult --> Decision["fraud.decision"]
+    Normalized --> Features["fraud.features"]
+    Normalized --> ScoreReq["fraud.score.request"]
+    ScoreReq --> ScoreRes["fraud.score.result"]
+    ScoreRes --> Decision["fraud.decision"]
+    ScoreRes --> Exposure["risk.exposure.update"]
+    Decision --> Customer["risk.customer.snapshot"]
+    Decision --> Account["risk.account.snapshot"]
+    Decision --> Merchant["risk.merchant.snapshot"]
     Decision --> Portfolio["risk.portfolio.snapshot"]
-    Decision --> Exposure["risk.exposure.update"]
     Portfolio --> StressResult["stress.scenario.result"]
     Portfolio --> StressRec["stress.recommendation"]
     Decision --> Alerts["fraud.alerts"]
     StressResult --> Alerts
     Alerts --> Cases["case.events"]
-    Alerts --> Audit["audit.events"]
+    Decision --> Audit["audit.events"]
     Cases --> Audit
 ```
 
@@ -130,31 +172,28 @@ sequenceDiagram
     participant Case as Case Service
 
     Channel->>Ingestion: Submit transaction
-    Ingestion->>Kafka: Publish txn.raw
-    Ingestion->>Kafka: Publish txn.normalized
+    Ingestion->>Kafka: Publish txn.raw + txn.normalized
 
     Kafka->>Feature: Consume txn.normalized
-    Feature->>Feature: Enrich with customer / merchant / device / watchlist
+    Feature->>Feature: Enrich with customer, merchant, device, watchlist
     Feature->>Kafka: Publish txn.enriched
     Feature->>Kafka: Publish fraud.features
     Feature->>Kafka: Publish fraud.score.request
 
     Kafka->>Fraud: Consume fraud.score.request
-    Fraud->>Fraud: Rule score + anomaly score + ML score + ensemble
+    Fraud->>Fraud: Rule + anomaly + ML + ensemble scoring
     Fraud->>Kafka: Publish fraud.score.result
 
     Kafka->>Decision: Consume fraud.score.result
-    Decision->>Decision: Apply thresholds + stress-aware policies
+    Decision->>Decision: Apply thresholds and live stress posture
     Decision->>Kafka: Publish fraud.decision
 
-    Kafka->>Risk: Consume fraud.score.result
-    Risk->>Risk: Update customer / account / merchant risk
-    Kafka->>Risk: Consume fraud.decision
-    Risk->>Risk: Build portfolio snapshot and exposure
-    Risk->>Kafka: Publish risk snapshots and exposure update
+    Kafka->>Risk: Consume fraud.score.result and fraud.decision
+    Risk->>Risk: Update rolling entity and portfolio state
+    Risk->>Kafka: Publish risk snapshots and exposure updates
 
     Kafka->>Alert: Consume fraud.decision
-    Alert->>Kafka: Publish fraud.alerts if action required
+    Alert->>Kafka: Publish fraud.alerts when action is required
 
     Kafka->>Case: Consume fraud.alerts
     Case->>Kafka: Publish case.events
@@ -164,7 +203,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant Market as Market / Macro Feed
+    participant Market as Market / Macro Feeds
     participant Kafka as Kafka
     participant Risk as Risk Service
     participant Stress as Stress Service
@@ -175,25 +214,25 @@ sequenceDiagram
     Market->>Kafka: Publish macro.indicators
 
     Kafka->>Stress: Consume market.normalized
-    Stress->>Stress: Update market calibration state
+    Stress->>Stress: Refresh market calibration state
 
     Kafka->>Stress: Consume macro.indicators
-    Stress->>Stress: Update macro calibration state
+    Stress->>Stress: Refresh macro calibration state
 
-    Kafka->>Risk: Consume fraud.decision
+    Kafka->>Risk: Consume transaction-driven decisions
     Risk->>Kafka: Publish risk.portfolio.snapshot
 
     Kafka->>Stress: Consume risk.portfolio.snapshot
-    Stress->>Stress: Select scenario type
+    Stress->>Stress: Select scenario family
     Stress->>Stress: Calibrate shock magnitude and stress level
     Stress->>Kafka: Publish stress.scenario.result
     Stress->>Kafka: Publish stress.recommendation
 
     Kafka->>Decision: Consume stress.scenario.result
-    Decision->>Decision: Refresh portfolio stress state cache
+    Decision->>Decision: Update portfolio stress posture
 
     Kafka->>Alert: Consume stress.scenario.result
-    Alert->>Kafka: Publish fraud.alerts if stress breach exists
+    Alert->>Kafka: Publish fraud.alerts when thresholds breach
 ```
 
 ## 6. Fraud Scoring Internals
@@ -202,11 +241,11 @@ sequenceDiagram
 flowchart TB
     Features["Fraud Feature Vector"] --> Rule["RuleBasedFraudScoringStrategy"]
     Features --> Anomaly["AnomalyFraudScoringStrategy"]
-    Features --> ML["MlFraudScoringStrategy"]
+    Features --> Ml["MlFraudScoringStrategy"]
     Rule --> Ensemble["EnsembleFraudScoringStrategy"]
     Anomaly --> Ensemble
-    ML --> Ensemble
-    Ensemble --> Score["FraudScore\n(score + riskLevel + reasons)"]
+    Ml --> Ensemble
+    Ensemble --> Score["FraudScore\nscore + confidence + reasons"]
     Score --> Decision["Decision Engine"]
 ```
 
@@ -214,16 +253,16 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    Portfolio["risk.portfolio.snapshot"] --> Builder["Scenario Calibration"]
-    Market["market.normalized"] --> Builder
-    Macro["macro.indicators"] --> Builder
-    Builder --> Runner["ScenarioRunnerFactory"]
-    Runner --> MarketShock["Market Shock Runner"]
-    Runner --> Liquidity["Liquidity Shock Runner"]
-    Runner --> Counterparty["Counterparty Failure Runner"]
-    Runner --> Regulatory["Regulatory Shock Runner"]
-    Runner --> FraudWave["Fraud Wave Runner"]
-    MarketShock --> Result["Stress Result"]
+    Portfolio["risk.portfolio.snapshot"] --> Calibration["Scenario Calibration Layer"]
+    Market["market.normalized"] --> Calibration
+    Macro["macro.indicators"] --> Calibration
+    Calibration --> Factory["ScenarioRunnerFactory"]
+    Factory --> MarketShock["Market Shock Runner"]
+    Factory --> Liquidity["Liquidity Shock Runner"]
+    Factory --> Counterparty["Counterparty Failure Runner"]
+    Factory --> Regulatory["Regulatory Shock Runner"]
+    Factory --> FraudWave["Fraud Wave Runner"]
+    MarketShock --> Result["StressResult"]
     Liquidity --> Result
     Counterparty --> Result
     Regulatory --> Result
@@ -231,25 +270,76 @@ flowchart LR
     Result --> Recommendation["Stress Recommendation"]
 ```
 
-## 8. Presentation Storyline
+## 8. Kubernetes Deployment View
 
 ```mermaid
-flowchart TD
-    A["Transaction Arrives"] --> B["Normalize and Enrich"]
-    B --> C["Score Fraud Risk"]
-    C --> D["Make Stress-Aware Decision"]
-    D --> E["Update Rolling Exposure"]
-    E --> F["Recalculate Portfolio Stress"]
-    F --> G["Raise Alert / Open Case / Recommend Action"]
+flowchart TB
+    subgraph Cluster["Kubernetes Cluster"]
+        Ingress["Ingress / API Entry"]
+
+        subgraph Apps["Aegis Applications"]
+            Gateway["api-gateway"]
+            Ingestion["ingestion-service"]
+            Feature["feature-service"]
+            Fraud["fraud-service"]
+            Decision["decision-service"]
+            Risk["risk-service"]
+            Stress["stress-service"]
+            Alert["alert-service"]
+            Case["case-service"]
+            Model["model-service"]
+        end
+
+        subgraph Infra["Platform Dependencies"]
+            Postgres["PostgreSQL"]
+            Redis["Redis"]
+            Jaeger["Jaeger"]
+            Mlflow["MLflow"]
+        end
+    end
+
+    Kafka["External Kafka / Managed Kafka"] --> Ingestion
+    Kafka --> Feature
+    Kafka --> Fraud
+    Kafka --> Decision
+    Kafka --> Risk
+    Kafka --> Stress
+    Kafka --> Alert
+    Kafka --> Case
+    Kafka --> Model
+
+    Ingress --> Gateway
+    Gateway --> Ingestion
+    Gateway --> Decision
+    Gateway --> Risk
+    Gateway --> Stress
+    Gateway --> Case
+
+    Decision --> Postgres
+    Risk --> Postgres
+    Stress --> Postgres
+    Alert --> Postgres
+    Case --> Postgres
+
+    Feature --> Redis
+    Decision --> Redis
+    Risk --> Redis
+    Stress --> Redis
+    Model --> Redis
+
+    Model --> Mlflow
+    Gateway --> Jaeger
+    Stress --> Jaeger
+    Decision --> Jaeger
 ```
 
-## Recommended Slide Order
+## Recommended Usage
 
-1. System Context
-2. Container / Service View
-3. End-To-End Event Flow
-4. Fraud Decisioning Sequence
-5. Adaptive Stress Testing Sequence
-6. Fraud Scoring Internals
-7. Stress Engine Internals
-8. Presentation Storyline
+- `System Context` for executive and architecture overview slides
+- `Phase 2 Platform View` for current-state deployment and component overview
+- `End-to-End Event Flow` for the main product flow slide
+- `Fraud Decisioning Sequence` for transaction flow explanation
+- `Adaptive Stress Testing Sequence` for risk and resilience explanation
+- `Fraud Scoring Internals` for technical deep-dive on scoring
+- `Stress Engine Internals` for technical deep-dive on scenario execution
+- `Kubernetes Deployment View` for deployment and production-readiness discussion

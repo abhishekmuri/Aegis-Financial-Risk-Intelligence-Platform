@@ -10,10 +10,9 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.stereotype.Component;
@@ -36,11 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SpringBootApplication(
-        scanBasePackages = "com.aegis.platform",
-        exclude = {
-                DataSourceAutoConfiguration.class,
-                HibernateJpaAutoConfiguration.class
-        }
+        scanBasePackages = "com.aegis.platform"
 )
 public class StressServiceApplication {
 
@@ -93,6 +88,7 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
     private final ReinforcementLearningPolicyAdapter reinforcementLearningPolicyAdapter;
     private final KafkaEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
+    private final StressStateStore stressStateStore;
     private final Map<UUID, AegisDomainModels.StressResult> resultCache = new ConcurrentHashMap<>();
     private final Map<UUID, BigDecimal> marketStressAdjustments = new ConcurrentHashMap<>();
     private final Map<UUID, AegisDomainModels.PortfolioSnapshot> portfolioSnapshots = new ConcurrentHashMap<>();
@@ -104,11 +100,23 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
             ReinforcementLearningPolicyAdapter reinforcementLearningPolicyAdapter,
             KafkaEventPublisher eventPublisher
     ) {
+        this(idempotencyStore, scenarioRunnerFactory, reinforcementLearningPolicyAdapter, eventPublisher, new InMemoryStressStateStore());
+    }
+
+    @Autowired
+    DefaultStressTestingService(
+            IdempotencyStore idempotencyStore,
+            ScenarioRunnerFactory scenarioRunnerFactory,
+            ReinforcementLearningPolicyAdapter reinforcementLearningPolicyAdapter,
+            KafkaEventPublisher eventPublisher,
+            StressStateStore stressStateStore
+    ) {
         super(idempotencyStore);
         this.idempotencyStore = idempotencyStore;
         this.scenarioRunnerFactory = scenarioRunnerFactory;
         this.reinforcementLearningPolicyAdapter = reinforcementLearningPolicyAdapter;
         this.eventPublisher = eventPublisher;
+        this.stressStateStore = stressStateStore;
     }
 
     @Override
@@ -116,8 +124,10 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
         AegisDomainModels.PortfolioSnapshot effectiveSnapshot = latestSnapshot(snapshot);
         portfolioSnapshots.put(effectiveSnapshot.portfolioId(), effectiveSnapshot);
         AegisDomainModels.StressScenario calibratedScenario = calibrateScenario(scenario, effectiveSnapshot);
+        stressStateStore.saveScenario(calibratedScenario);
         AegisDomainModels.StressResult result = scenarioRunnerFactory.runnerFor(calibratedScenario.scenarioType()).run(calibratedScenario, effectiveSnapshot);
         resultCache.put(effectiveSnapshot.portfolioId(), result);
+        stressStateStore.saveResult(result);
         return result;
     }
 
@@ -137,9 +147,9 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
 
     @Override
     public AegisDomainModels.StressResult getResult(UUID portfolioId) {
-        return resultCache.getOrDefault(portfolioId,
+        return stressStateStore.getResult(portfolioId).orElseGet(() -> resultCache.getOrDefault(portfolioId,
                 new AegisDomainModels.StressResult(UUID.randomUUID(), portfolioId, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                        AegisEnums.StressLevel.BASELINE, Instant.now(), "No result found"));
+                        AegisEnums.StressLevel.BASELINE, Instant.now(), "No result found")));
     }
 
     @RetryableTopic
@@ -157,6 +167,7 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
         }.process(record, (payload, correlationId, idempotencyKey) -> {
             BigDecimal adjustment = marketAdjustment(payload.marketMoves());
             marketStressAdjustments.put(payload.portfolioId(), adjustment);
+            stressStateStore.saveMarketAdjustment(payload.portfolioId(), adjustment);
             logger.info("Market data received for portfolio {}: adjustment={}", payload.portfolioId(), adjustment);
         });
     }
@@ -166,7 +177,9 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
     void onMacroIndicator(ConsumerRecord<String, AegisEventContracts.MacroIndicatorEvent> record) {
         new ReliableKafkaConsumerSupport<AegisEventContracts.MacroIndicatorEvent>(idempotencyStore) {
         }.process(record, (payload, correlationId, idempotencyKey) -> {
-            macroIndicators.put(normalizeIndicatorName(payload.indicator()), payload.value());
+            String indicator = normalizeIndicatorName(payload.indicator());
+            macroIndicators.put(indicator, payload.value());
+            stressStateStore.saveMacroIndicator(indicator, payload.value());
             logger.info("Macro indicator received: {}={}", payload.indicator(), payload.value());
         });
     }
@@ -177,6 +190,7 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
         new ReliableKafkaConsumerSupport<AegisEventContracts.PortfolioRiskSnapshotEvent>(idempotencyStore) {
         }.process(record, (payload, correlationId, idempotencyKey) -> {
             portfolioSnapshots.put(payload.snapshot().portfolioId(), payload.snapshot());
+            stressStateStore.savePortfolioSnapshot(payload.snapshot());
             AegisDomainModels.StressScenario automatedScenario = defaultScenarioFor(payload.snapshot());
             publishScenarioOutcome(automatedScenario, payload.snapshot(), correlationId, idempotencyKey, "portfolio-snapshot");
         });
@@ -204,19 +218,29 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
     }
 
     private AegisDomainModels.PortfolioSnapshot latestSnapshot(AegisDomainModels.PortfolioSnapshot snapshot) {
-        return portfolioSnapshots.compute(snapshot.portfolioId(), (portfolioId, current) -> {
+        AegisDomainModels.PortfolioSnapshot currentFromStore = stressStateStore.getPortfolioSnapshot(snapshot.portfolioId()).orElse(null);
+        AegisDomainModels.PortfolioSnapshot latest = portfolioSnapshots.compute(snapshot.portfolioId(), (portfolioId, current) -> {
+            AegisDomainModels.PortfolioSnapshot effectiveCurrent = current;
+            if (effectiveCurrent == null && currentFromStore != null) {
+                effectiveCurrent = currentFromStore;
+            }
             if (current == null || snapshot.capturedAt().isAfter(current.capturedAt())) {
                 return snapshot;
             }
-            return current;
+            return effectiveCurrent;
         });
+        stressStateStore.savePortfolioSnapshot(latest);
+        return latest;
     }
 
     private AegisDomainModels.StressScenario calibrateScenario(
             AegisDomainModels.StressScenario scenario,
-            AegisDomainModels.PortfolioSnapshot snapshot
+        AegisDomainModels.PortfolioSnapshot snapshot
     ) {
-        BigDecimal marketAdjustment = marketStressAdjustments.getOrDefault(snapshot.portfolioId(), BigDecimal.ZERO);
+        BigDecimal marketAdjustment = marketStressAdjustments.getOrDefault(
+                snapshot.portfolioId(),
+                stressStateStore.getMarketAdjustment(snapshot.portfolioId())
+        );
         BigDecimal macroAdjustment = macroAdjustment();
         BigDecimal balanceSheetAdjustment = balanceSheetAdjustment(snapshot);
         BigDecimal adjustment = marketAdjustment.add(macroAdjustment).add(balanceSheetAdjustment)
@@ -289,6 +313,9 @@ class DefaultStressTestingService extends ReliableKafkaConsumerSupport<AegisEven
     }
 
     private BigDecimal macroAdjustment() {
+        if (macroIndicators.isEmpty()) {
+            macroIndicators.putAll(stressStateStore.getMacroIndicators());
+        }
         if (macroIndicators.isEmpty()) {
             return BigDecimal.ZERO;
         }

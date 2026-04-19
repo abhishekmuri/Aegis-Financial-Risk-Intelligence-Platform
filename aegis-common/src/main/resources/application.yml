@@ -1,6 +1,13 @@
 spring:
   lifecycle:
     timeout-per-shutdown-phase: 30s
+  data:
+    redis:
+      host: ${AEGIS_REDIS_HOST:localhost}
+      port: ${AEGIS_REDIS_PORT:6379}
+      username: ${AEGIS_REDIS_USERNAME:}
+      password: ${AEGIS_REDIS_PASSWORD:}
+      timeout: ${AEGIS_REDIS_TIMEOUT:2s}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -32,6 +39,12 @@ server:
     client-auth: ${AEGIS_TLS_CLIENT_AUTH:NONE}
 
 aegis:
+  persistence:
+    enabled: ${AEGIS_PERSISTENCE_ENABLED:false}
+  redis:
+    enabled: ${AEGIS_REDIS_ENABLED:true}
+    key-prefix: ${AEGIS_REDIS_KEY_PREFIX:aegis}
+    default-ttl: ${AEGIS_REDIS_DEFAULT_TTL:PT24H}
   security:
     enabled: ${AEGIS_SECURITY_ENABLED:true}
     public-paths:
@@ -64,10 +77,24 @@ aegis:
   encryption:
     enabled: ${AEGIS_ENCRYPTION_ENABLED:true}
     data-key-ref: ${AEGIS_DATA_ENCRYPTION_KEY_REF:env:AEGIS_DATA_ENCRYPTION_KEY}
+  mlflow:
+    enabled: ${AEGIS_MLFLOW_ENABLED:false}
+    tracking-uri: ${AEGIS_MLFLOW_TRACKING_URI:http://localhost:5000}
+    experiment-name: ${AEGIS_MLFLOW_EXPERIMENT_NAME:aegis-fraud-intelligence}
+    source-base-uri: ${AEGIS_MLFLOW_SOURCE_BASE_URI:s3://aegis-models}
+    api-token-ref: ${AEGIS_MLFLOW_TOKEN_REF:env:AEGIS_MLFLOW_TOKEN}
+    request-timeout: ${AEGIS_MLFLOW_TIMEOUT:PT5S}
   runtime:
     host: ${AEGIS_RUNTIME_HOST:localhost}
 
 management:
+  tracing:
+    enabled: ${AEGIS_TRACING_ENABLED:true}
+    sampling:
+      probability: ${AEGIS_TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${AEGIS_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
   endpoints:
     web:
       exposure:
@@ -82,6 +109,8 @@ management:
       enabled: true
     readinessState:
       enabled: true
+    redis:
+      enabled: ${AEGIS_REDIS_HEALTH_ENABLED:false}
 
 info:
   app:

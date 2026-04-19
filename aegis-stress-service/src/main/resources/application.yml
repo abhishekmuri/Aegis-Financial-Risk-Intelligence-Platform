@@ -3,8 +3,26 @@ server:
 spring:
   application:
     name: aegis-stress-service
+  datasource:
+    url: ${AEGIS_STRESS_DB_URL:jdbc:h2:mem:aegis-stress-service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${AEGIS_STRESS_DB_DRIVER:org.h2.Driver}
+    username: ${AEGIS_STRESS_DB_USERNAME:sa}
+    password: ${AEGIS_STRESS_DB_PASSWORD:}
+  flyway:
+    enabled: ${AEGIS_STRESS_FLYWAY_ENABLED:true}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       properties:
         spring.json.trusted.packages: com.aegis.platform
+aegis:
+  persistence:
+    enabled: ${AEGIS_STRESS_PERSISTENCE_ENABLED:true}
+  security:
+    oauth2:
+      required-scopes:
+        - aegis.platform.access

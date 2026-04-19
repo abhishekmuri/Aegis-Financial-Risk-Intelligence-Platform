@@ -10,10 +10,9 @@ import com.aegis.platform.common.messaging.ReliableKafkaConsumerSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.stereotype.Service;
@@ -26,18 +25,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SpringBootApplication(
-        scanBasePackages = "com.aegis.platform",
-        exclude = {
-                DataSourceAutoConfiguration.class,
-                HibernateJpaAutoConfiguration.class
-        }
+        scanBasePackages = "com.aegis.platform"
 )
 public class AlertServiceApplication {
 
@@ -88,25 +81,31 @@ class DefaultAlertService extends ReliableKafkaConsumerSupport<AegisEventContrac
 
     private final KafkaEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
-    private final Map<UUID, AegisDomainModels.Alert> alertStore = new ConcurrentHashMap<>();
+    private final AlertStateStore alertStateStore;
 
     DefaultAlertService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher) {
+        this(idempotencyStore, eventPublisher, new InMemoryAlertStateStore());
+    }
+
+    @Autowired
+    DefaultAlertService(IdempotencyStore idempotencyStore, KafkaEventPublisher eventPublisher, AlertStateStore alertStateStore) {
         super(idempotencyStore);
         this.idempotencyStore = idempotencyStore;
         this.eventPublisher = eventPublisher;
+        this.alertStateStore = alertStateStore;
     }
 
     @Override
     public AegisDomainModels.Alert create(UUID entityId, String entityType, AegisEnums.AlertSeverity severity, String message) {
         AegisDomainModels.Alert alert = new AegisDomainModels.Alert(UUID.randomUUID(), entityId, entityType, severity, message, Instant.now(), false);
-        alertStore.put(alert.alertId(), alert);
+        alertStateStore.save(alert);
         logger.info("Alert created: {} for {} with severity {}", alert.alertId(), entityId, severity);
         return alert;
     }
 
     @Override
     public AegisDomainModels.Alert getAlert(UUID alertId) {
-        AegisDomainModels.Alert alert = alertStore.get(alertId);
+        AegisDomainModels.Alert alert = alertStateStore.findById(alertId).orElse(null);
         if (alert != null) {
             logger.debug("Alert lookup cache hit for alertId {}", alertId);
             return alert;
@@ -118,7 +117,7 @@ class DefaultAlertService extends ReliableKafkaConsumerSupport<AegisEventContrac
 
     @Override
     public AegisDomainModels.Alert acknowledge(UUID alertId) {
-        AegisDomainModels.Alert current = alertStore.get(alertId);
+        AegisDomainModels.Alert current = alertStateStore.findById(alertId).orElse(null);
         if (current == null) {
             logger.warn("Attempt to acknowledge non-existent alert {}", alertId);
             return new AegisDomainModels.Alert(alertId, UUID.randomUUID(), "UNKNOWN", AegisEnums.AlertSeverity.INFO,
@@ -133,7 +132,7 @@ class DefaultAlertService extends ReliableKafkaConsumerSupport<AegisEventContrac
                 current.createdAt(), 
                 true
         );
-        alertStore.put(alertId, acknowledged);
+        alertStateStore.save(acknowledged);
         logger.info("Alert acknowledged: {}", alertId);
         return acknowledged;
     }
