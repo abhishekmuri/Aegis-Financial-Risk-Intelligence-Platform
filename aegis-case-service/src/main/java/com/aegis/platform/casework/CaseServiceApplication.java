@@ -15,6 +15,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.util.UUID;
+import com.aegis.platform.common.security.AegisAuthorities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,21 +52,25 @@ class CaseController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.CASE_WRITE + "')")
     AegisDomainModels.CaseRecord open(@Valid @RequestBody CaseRequest request) {
         return caseManagementUseCase.open(request.alertId(), request.assignedTo(), request.notes());
     }
 
     @GetMapping("/{caseId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.CASE_READ + "')")
     AegisDomainModels.CaseRecord getCase(@PathVariable UUID caseId) {
         return caseManagementUseCase.getCase(caseId);
     }
 
     @PatchMapping("/{caseId}/assign")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.CASE_WRITE + "')")
     AegisDomainModels.CaseRecord assign(@PathVariable UUID caseId, @RequestBody AssignRequest request) {
         return caseManagementUseCase.assign(caseId, request.assignedTo());
     }
 
     @PatchMapping("/{caseId}/notes")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.CASE_WRITE + "')")
     AegisDomainModels.CaseRecord updateNotes(@PathVariable UUID caseId, @RequestBody NotesRequest request) {
         return caseManagementUseCase.updateNotes(caseId, request.notes());
     }

@@ -17,6 +17,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.aegis.platform.common.security.AegisAuthorities;
 
 @SpringBootApplication(
         scanBasePackages = "com.aegis.platform",
@@ -58,6 +60,7 @@ class FeatureController {
     }
 
     @GetMapping("/transactions/{transactionId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.FEATURE_READ + "')")
     Map<String, Double> buildFeatures(@PathVariable UUID transactionId) {
         return featureEngineeringUseCase.buildFeatures(new AegisDomainModels.Transaction(
                 transactionId,

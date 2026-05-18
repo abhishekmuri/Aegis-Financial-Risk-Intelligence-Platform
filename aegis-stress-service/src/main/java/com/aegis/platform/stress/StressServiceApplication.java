@@ -15,6 +15,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.aegis.platform.common.security.AegisAuthorities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,16 +57,19 @@ class StressController {
     }
 
     @PostMapping("/run")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.STRESS_EXECUTE + "')")
     AegisDomainModels.StressResult run(@Valid @RequestBody StressRequest request) {
         return stressTestingUseCase.runScenario(request.scenario(), request.portfolioSnapshot());
     }
 
     @GetMapping("/scenarios")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.STRESS_READ + "')")
     List<AegisDomainModels.StressScenario> listScenarios() {
         return stressTestingUseCase.listScenarios();
     }
 
     @GetMapping("/results/{portfolioId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.STRESS_READ + "')")
     AegisDomainModels.StressResult getResult(@PathVariable UUID portfolioId) {
         return stressTestingUseCase.getResult(portfolioId);
     }

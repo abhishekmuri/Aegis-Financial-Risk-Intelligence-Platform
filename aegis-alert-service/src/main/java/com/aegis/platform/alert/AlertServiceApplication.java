@@ -15,6 +15,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.util.UUID;
+import com.aegis.platform.common.security.AegisAuthorities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,16 +52,19 @@ class AlertController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.ALERT_WRITE + "')")
     AegisDomainModels.Alert create(@Valid @RequestBody AlertRequest request) {
         return alertUseCase.create(request.entityId(), request.entityType(), request.severity(), request.message());
     }
 
     @GetMapping("/{alertId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.ALERT_READ + "')")
     AegisDomainModels.Alert getAlert(@PathVariable UUID alertId) {
         return alertUseCase.getAlert(alertId);
     }
 
     @PatchMapping("/{alertId}/acknowledge")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.ALERT_WRITE + "')")
     AegisDomainModels.Alert acknowledge(@PathVariable UUID alertId) {
         return alertUseCase.acknowledge(alertId);
     }

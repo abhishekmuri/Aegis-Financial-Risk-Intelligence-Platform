@@ -17,6 +17,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +32,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.aegis.platform.common.security.AegisAuthorities;
 
 @SpringBootApplication(
         scanBasePackages = "com.aegis.platform",
@@ -57,21 +59,25 @@ class ModelController {
     }
 
     @GetMapping("/catalog")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.MODEL_READ + "')")
     Map<String, List<String>> catalog() {
         return modelCatalogUseCase.catalog();
     }
 
     @GetMapping("/versions")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.MODEL_READ + "')")
     List<ModelVersion> getVersions() {
         return modelCatalogUseCase.getVersions();
     }
 
     @GetMapping("/status/{modelName}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.MODEL_READ + "')")
     ModelStatus getStatus(@PathVariable String modelName) {
         return modelCatalogUseCase.getStatus(modelName);
     }
 
     @PostMapping("/deploy")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.MODEL_DEPLOY + "')")
     ModelVersion deploy(@Valid @RequestBody DeployRequest request) {
         return modelCatalogUseCase.deploy(request.modelName(), request.version(), request.rolloutStrategy());
     }

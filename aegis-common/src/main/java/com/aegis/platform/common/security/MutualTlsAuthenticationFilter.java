@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,7 @@ import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -71,22 +73,25 @@ public class MutualTlsAuthenticationFilter extends OncePerRequestFilter {
                     Instant.ofEpochMilli(certificate.getNotAfter().getTime())
             );
             request.setAttribute(AegisRequestSecurity.MTLS_PRINCIPAL_ATTR, principal);
-            SecurityContextHolder.getContext().setAuthentication(new PreAuthenticatedAuthenticationToken(
-                    principal.commonName(),
+            SecurityContext securityContext = SecurityContextHolder.createEmptyContext();
+            securityContext.setAuthentication(new PreAuthenticatedAuthenticationToken(
+                    principal,
                     principal.serialNumber(),
                     authorities(principal)
             ));
+            SecurityContextHolder.setContext(securityContext);
             filterChain.doFilter(request, response);
         } catch (Exception ex) {
             reject(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_client_certificate", ex.getMessage());
-        } finally {
-            SecurityContextHolder.clearContext();
         }
     }
 
     private List<SimpleGrantedAuthority> authorities(AegisMutualTlsPrincipal principal) {
         List<SimpleGrantedAuthority> authorities = new ArrayList<>();
         authorities.add(new SimpleGrantedAuthority("ROLE_MTLS_CLIENT"));
+        authorities.add(new SimpleGrantedAuthority(AegisAuthorities.ROLE_PLATFORM_SERVICE));
+        AegisRoleEntitlements.entitlementsForRoles(Set.of(AegisRoles.PLATFORM_SERVICE))
+                .forEach(entitlement -> authorities.add(new SimpleGrantedAuthority("ENTITLEMENT_" + entitlement)));
         authorities.add(new SimpleGrantedAuthority("CN_" + principal.commonName()));
         return authorities;
     }
