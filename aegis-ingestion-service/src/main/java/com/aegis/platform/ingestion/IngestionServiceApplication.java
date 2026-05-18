@@ -11,12 +11,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.aegis.platform.common.security.AegisAuthorities;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -42,6 +44,7 @@ class IngestionController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.TXN_INGEST_WRITE + "')")
     AegisEventContracts.NormalizedTransactionEvent ingest(@Valid @RequestBody RawTransactionRequest request) {
         return ingestionUseCase.ingest(request);
     }

@@ -54,10 +54,16 @@ public class JwtTokenService {
         validateClaims(claims);
 
         Instant expiresAt = instantClaim(claims, "exp");
+        Set<String> normalizedRoles = AegisRoleEntitlements.normalizeRoles(extractRoles(claims));
+        Set<String> explicitEntitlements = AegisRoleEntitlements.normalizeEntitlements(extractEntitlements(claims));
+        Set<String> derivedEntitlements = AegisRoleEntitlements.entitlementsForRoles(normalizedRoles);
+        Set<String> effectiveEntitlements = new LinkedHashSet<>(explicitEntitlements);
+        effectiveEntitlements.addAll(derivedEntitlements);
         return new AegisAuthenticatedPrincipal(
                 stringClaim(claims, "sub"),
                 extractScopes(claims),
-                extractRoles(claims),
+                normalizedRoles,
+                Set.copyOf(effectiveEntitlements),
                 expiresAt,
                 stringClaim(claims, "jti")
         );
@@ -166,6 +172,33 @@ public class JwtTokenService {
             }
         }
         return Set.copyOf(roles);
+    }
+
+    private Set<String> extractEntitlements(Map<String, Object> claims) {
+        Set<String> entitlements = new LinkedHashSet<>();
+        collectValues(claims.get("entitlements"), entitlements);
+        collectValues(claims.get("permissions"), entitlements);
+        collectValues(claims.get("authorities"), entitlements);
+        Object authorization = claims.get("authorization");
+        if (authorization instanceof Map<?, ?> authorizationMap) {
+            collectValues(authorizationMap.get("permissions"), entitlements);
+            collectValues(authorizationMap.get("entitlements"), entitlements);
+        }
+        return Set.copyOf(entitlements);
+    }
+
+    private void collectValues(Object candidate, Set<String> values) {
+        if (candidate instanceof String text && StringUtils.hasText(text)) {
+            for (String token : text.split("[,\\s]+")) {
+                if (StringUtils.hasText(token)) {
+                    values.add(token);
+                }
+            }
+            return;
+        }
+        if (candidate instanceof Collection<?> collection) {
+            collection.stream().map(String::valueOf).filter(StringUtils::hasText).forEach(values::add);
+        }
     }
 
     private List<String> audiences(Map<String, Object> claims) {

@@ -46,6 +46,23 @@ class JwtTokenServiceTest {
         assertThrows(JwtAuthenticationException.class, () -> service.authenticate(token));
     }
 
+    @Test
+    void derivesEntitlementsFromPlatformRolesAndExplicitPermissions() throws Exception {
+        AegisSecurityProperties properties = new AegisSecurityProperties();
+        properties.getOauth2().setSecretRef("literal:" + HMAC_SECRET);
+
+        JwtTokenService service = new JwtTokenService(properties, new LiteralSecretResolver());
+        String token = createHs256Token(HMAC_SECRET, """
+                {"sub":"operator","iss":"aegis-platform","aud":"aegis-services","exp":%d,"jti":"token-entitlements","scope":"platform.api","roles":["gateway-observer"],"permissions":["decision.read"]}
+                """.formatted(Instant.now().plusSeconds(300).getEpochSecond()));
+
+        AegisAuthenticatedPrincipal principal = service.authenticate(token);
+
+        assertTrue(principal.roles().contains("GATEWAY_OBSERVER"));
+        assertTrue(principal.entitlements().contains("GATEWAY_READ"));
+        assertTrue(principal.entitlements().contains("DECISION_READ"));
+    }
+
     private String createHs256Token(String secret, String claimsJson) throws Exception {
         String header = base64UrlEncode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
         String claims = base64UrlEncode(claimsJson.strip());

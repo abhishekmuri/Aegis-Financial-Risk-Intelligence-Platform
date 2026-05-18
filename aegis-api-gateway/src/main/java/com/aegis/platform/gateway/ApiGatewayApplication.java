@@ -4,6 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
 import java.util.Map;
+import com.aegis.platform.common.security.AegisAuthorities;
 
 @SpringBootApplication(
         scanBasePackages = "com.aegis.platform",
@@ -37,16 +39,19 @@ class GatewayController {
     }
 
     @GetMapping("/routes")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.GATEWAY_READ + "')")
     Map<String, String> routes() {
         return gatewayCatalogUseCase.routes();
     }
 
     @GetMapping("/health")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.GATEWAY_READ + "')")
     Map<String, Object> health() {
         return gatewayCatalogUseCase.health();
     }
 
     @GetMapping("/status")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.GATEWAY_READ + "')")
     Map<String, String> status() {
         return gatewayCatalogUseCase.status();
     }

@@ -15,6 +15,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.UUID;
+import com.aegis.platform.common.security.AegisAuthorities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,26 +53,31 @@ class RiskController {
     }
 
     @PostMapping("/exposures")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.RISK_WRITE + "')")
     AegisDomainModels.RiskExposure calculate(@Valid @RequestBody RiskExposureRequest request) {
         return riskAggregationUseCase.calculateExposure(request.portfolioSnapshot(), request.stressLevel());
     }
 
     @GetMapping("/exposures/{portfolioId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.RISK_READ + "')")
     AegisDomainModels.RiskExposure find(@PathVariable UUID portfolioId) {
         return riskAggregationUseCase.findExposure(portfolioId);
     }
 
     @GetMapping("/customer/{customerId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.RISK_READ + "')")
     AegisDomainModels.CustomerRiskSnapshot getCustomerRisk(@PathVariable UUID customerId) {
         return riskAggregationUseCase.getCustomerRisk(customerId);
     }
 
     @GetMapping("/account/{accountId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.RISK_READ + "')")
     AegisDomainModels.AccountRiskSnapshot getAccountRisk(@PathVariable UUID accountId) {
         return riskAggregationUseCase.getAccountRisk(accountId);
     }
 
     @GetMapping("/merchant/{merchantId}")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.RISK_READ + "')")
     AegisDomainModels.MerchantRiskSnapshot getMerchantRisk(@PathVariable UUID merchantId) {
         return riskAggregationUseCase.getMerchantRisk(merchantId);
     }

@@ -8,6 +8,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -40,6 +41,12 @@ public class OAuth2JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String authorization = request.getHeader("Authorization");
+        if ((!StringUtils.hasText(authorization) || !authorization.startsWith("Bearer "))
+                && SecurityContextHolder.getContext().getAuthentication() != null
+                && SecurityContextHolder.getContext().getAuthentication().isAuthenticated()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
         if (!StringUtils.hasText(authorization) || !authorization.startsWith("Bearer ")) {
             reject(response, HttpServletResponse.SC_UNAUTHORIZED, "missing_bearer_token", "Bearer token is required");
             return;
@@ -52,16 +59,16 @@ public class OAuth2JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
             request.setAttribute(AegisRequestSecurity.AUTHENTICATED_PRINCIPAL_ATTR, principal);
-            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                    principal.subject(),
+            SecurityContext securityContext = SecurityContextHolder.createEmptyContext();
+            securityContext.setAuthentication(new UsernamePasswordAuthenticationToken(
+                    principal,
                     "N/A",
                     authorities(principal)
             ));
+            SecurityContextHolder.setContext(securityContext);
             filterChain.doFilter(request, response);
         } catch (JwtAuthenticationException ex) {
             reject(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token", ex.getMessage());
-        } finally {
-            SecurityContextHolder.clearContext();
         }
     }
 
@@ -69,6 +76,7 @@ public class OAuth2JwtAuthenticationFilter extends OncePerRequestFilter {
         List<SimpleGrantedAuthority> authorities = new ArrayList<>();
         principal.scopes().forEach(scope -> authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope)));
         principal.roles().forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
+        principal.entitlements().forEach(entitlement -> authorities.add(new SimpleGrantedAuthority("ENTITLEMENT_" + entitlement)));
         return authorities;
     }
 

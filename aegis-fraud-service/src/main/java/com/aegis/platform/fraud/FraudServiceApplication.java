@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.aegis.platform.common.security.AegisAuthorities;
 
 @SpringBootApplication(
         scanBasePackages = "com.aegis.platform",
@@ -58,6 +60,7 @@ class FraudController {
     }
 
     @PostMapping("/score")
+    @PreAuthorize("hasAuthority('" + AegisAuthorities.FRAUD_SCORE_EXECUTE + "')")
     AegisDomainModels.FraudScore score(@Valid @RequestBody FraudScoringCommand command) {
         return fraudScoringUseCase.score(command);
     }
